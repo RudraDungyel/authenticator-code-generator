@@ -191,10 +191,11 @@ clock is off by more than ~30 seconds produces codes for the wrong window.
 - Phone: iOS → Settings → General → Date & Time → *Set Automatically*;
   Android → Settings → System → Date & time → *Set time automatically*
 
-**If the clock is fine**, check the `otpauth://` link for unusual settings. This app assumes
-the standard **SHA-1 / 6 digits / 30 seconds** — what Google, GitHub, AWS, Microsoft and
-almost everyone else use. A few services differ; if your link contains `digits=8`,
-`period=60`, or `algorithm=SHA256`, the codes won't match without adjusting those settings.
+**If the clock is fine**, check whether the account uses non-standard settings. The default
+is **SHA-1 / 6 digits / 30 seconds** — what Google, GitHub, AWS, Microsoft and almost
+everyone else use. A few services differ. If you paste the full `otpauth://` link rather
+than the bare key, any `digits=8`, `period=60`, or `algorithm=SHA256` in it is read and
+applied automatically — so when in doubt, paste the whole link.
 
 **Still nothing?** Make sure you copied the *whole* key. A single missing character produces
 perfectly valid-looking codes that are simply wrong.
@@ -208,11 +209,15 @@ trace. Anyone holding it can generate your codes indefinitely.
 
 - **Store it in a password manager**, not a note, a screenshot, a chat to yourself, or a
   file called `2fa.txt` on your desktop.
-- **Only enter it on a site you trust, over HTTPS.** This app sends the key to its server
-  to compute the code, holds it in memory for that single request, and never writes it to
-  a database, a file, or a log — but that guarantee is only as good as the server you're
-  talking to. Check the padlock and the domain before you paste. Don't paste keys into
-  random online TOTP generators.
+- **This app never transmits your key.** The code is computed inside your browser with the
+  Web Crypto API — there is no server call, no request carrying the key, nothing stored.
+  The site is served with a `default-src 'none'` Content-Security-Policy and no
+  `connect-src`, so your browser will physically block any attempt to send it anywhere.
+  You can verify this yourself: open DevTools → Network, generate a code, and watch that
+  no request is made.
+- **Other online TOTP generators are not like this.** Most post your key to their server.
+  Before pasting a key into any such site, check whether it works offline — if it does, the
+  key stayed with you.
 - **Screenshots of QR codes are secret keys.** Delete them from your camera roll and your
   cloud photo backup once setup is done.
 - **Keep the recovery codes** the service hands you. They're the only way back if you lose
@@ -221,6 +226,8 @@ trace. Anyone holding it can generate your codes indefinitely.
   also holds your passwords, two factors collapse back into one. This is best for verifying
   a fresh setup, debugging an app that shows the wrong code, or regaining access — not as a
   replacement for a phone authenticator.
+- **The code depends on this device's clock.** If the digits don't work, check the clock
+  before you suspect the key.
 
 ---
 

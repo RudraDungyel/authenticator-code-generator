@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>Authenticator Code Generator</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="alternate icon" href="/favicon.png" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="favicon.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
   :root {
     --bg: #0b0e14;
@@ -248,6 +248,9 @@
   }
 
   .digits {
+    --cell: 42px;
+    --cell-h: 56px;
+    --cell-fs: 27px;
     display: flex;
     justify-content: center;
     gap: 6px;
@@ -255,8 +258,8 @@
   }
   .digits .gap { width: 10px; }
   .digit {
-    width: 42px;
-    height: 56px;
+    width: var(--cell);
+    height: var(--cell-h);
     display: grid;
     place-items: center;
     border-radius: 9px;
@@ -264,7 +267,7 @@
     border: 1px solid var(--border);
     font-family: var(--mono);
     font-variant-numeric: tabular-nums;
-    font-size: 27px;
+    font-size: var(--cell-fs);
     font-weight: 600;
     letter-spacing: 0;
     color: var(--text);
@@ -352,7 +355,7 @@
   }
 
   @media (max-width: 400px) {
-    .digit { width: 38px; height: 52px; font-size: 24px; }
+    .digits { --cell: 38px; --cell-h: 52px; --cell-fs: 24px; }
     .head, .body { padding-left: 18px; padding-right: 18px; }
   }
 
@@ -410,9 +413,6 @@
           <div class="panel">
             <div class="digits" id="code" role="button" tabindex="0"
                  aria-label="One-time code, activate to copy" title="Click to copy">
-              <span class="digit">–</span><span class="digit">–</span><span class="digit">–</span>
-              <span class="gap"></span>
-              <span class="digit">–</span><span class="digit">–</span><span class="digit">–</span>
             </div>
 
             <div class="meta">
@@ -441,7 +441,7 @@
                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>
           </svg>
-          Your key is used to compute the code and is never stored or logged.
+          Your key never leaves this browser — the code is computed on your device.
         </p>
       </div>
     </main>
@@ -468,19 +468,113 @@
   const CIRC = 2 * Math.PI * 13;
   ringEl.style.strokeDasharray = CIRC.toFixed(2);
 
+  const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+  let config = null;      // { secret, digits, period, algorithm }
+  let current = '';
+  let deadline = 0;
   let ticker = null;
   let frame = null;
-  let deadline = 0;
-  let period = 30;
-  let current = '';
   let copyTimer = null;
 
-  // Rebuilds the six cells so each digit can animate in on its own; only the cells
-  // whose value actually changed are re-animated, so a rollover reads as a change
-  // rather than the whole row blinking.
+  // ---------------------------------------------------------------- TOTP core
+  // RFC 6238, computed here in the page. The key is never transmitted anywhere:
+  // there is no server call in this app at all.
+
+  function base32Decode(text) {
+    let bits = 0, value = 0;
+    const out = [];
+    for (const ch of text) {
+      const idx = BASE32.indexOf(ch);
+      if (idx < 0) throw new Error('invalid base32');
+      value = (value << 5) | idx;
+      bits += 5;
+      if (bits >= 8) {
+        out.push((value >>> (bits - 8)) & 0xff);
+        bits -= 8;
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  // Accepts a raw base32 key or a full otpauth:// URI. When a URI carries
+  // non-default digits/period/algorithm, those are honoured rather than ignored.
+  function parseInput(raw) {
+    const text = String(raw || '').trim();
+    const cfg = { secret: '', digits: 6, period: 30, algorithm: 'SHA-1' };
+    let secretText = text;
+
+    if (/^otpauth:\/\//i.test(text)) {
+      let url;
+      try { url = new URL(text); }
+      catch { throw new Error('That otpauth:// link could not be read.'); }
+
+      const params = url.searchParams;
+      secretText = params.get('secret') || '';
+
+      const digits = parseInt(params.get('digits'), 10);
+      if (digits >= 6 && digits <= 10) cfg.digits = digits;
+
+      const period = parseInt(params.get('period'), 10);
+      if (period > 0 && period <= 300) cfg.period = period;
+
+      const algorithm = (params.get('algorithm') || '').toUpperCase().replace(/^SHA-?/, 'SHA-');
+      if (['SHA-1', 'SHA-256', 'SHA-512'].includes(algorithm)) cfg.algorithm = algorithm;
+    }
+
+    cfg.secret = secretText.replace(/[\s-]+/g, '').replace(/=+$/, '').toUpperCase();
+    return cfg;
+  }
+
+  async function totp(cfg, epochSeconds) {
+    const counter = Math.floor(epochSeconds / cfg.period);
+
+    const buf = new ArrayBuffer(8);
+    const view = new DataView(buf);
+    view.setUint32(0, Math.floor(counter / 0x100000000));
+    view.setUint32(4, counter >>> 0);
+
+    const key = await crypto.subtle.importKey(
+      'raw', base32Decode(cfg.secret), { name: 'HMAC', hash: cfg.algorithm }, false, ['sign']
+    );
+    const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, buf));
+
+    // Dynamic truncation: the low nibble of the last byte picks the 4-byte window.
+    const offset = mac[mac.length - 1] & 0x0f;
+    const binary =
+      ((mac[offset] & 0x7f) << 24) |
+      (mac[offset + 1] << 16) |
+      (mac[offset + 2] << 8) |
+      mac[offset + 3];
+
+    return String(binary % 10 ** cfg.digits).padStart(cfg.digits, '0');
+  }
+
+  // ------------------------------------------------------------------- render
+  function buildCells(count) {
+    codeEl.textContent = '';
+    codeEl.style.setProperty('--cell', count > 6 ? '34px' : '42px');
+    codeEl.style.setProperty('--cell-fs', count > 6 ? '23px' : '27px');
+
+    const half = Math.ceil(count / 2);
+    for (let i = 0; i < count; i++) {
+      if (i === half) {
+        const gap = document.createElement('span');
+        gap.className = 'gap';
+        codeEl.appendChild(gap);
+      }
+      const cell = document.createElement('span');
+      cell.className = 'digit';
+      cell.textContent = '–';
+      codeEl.appendChild(cell);
+    }
+  }
+
+  // Only the cells whose value actually changed are re-animated, so a rollover
+  // reads as a change rather than the whole row blinking.
   function renderDigits(next) {
     const cells = codeEl.querySelectorAll('.digit');
-    const prev = current;
+    const first = !current;
     current = next;
     next.split('').forEach((ch, i) => {
       const cell = cells[i];
@@ -488,7 +582,7 @@
       cell.textContent = ch;
       cell.classList.remove('in');
       void cell.offsetWidth;           // restart the animation
-      cell.style.animationDelay = (prev ? 0 : i * 35) + 'ms';
+      cell.style.animationDelay = (first ? i * 35 : 0) + 'ms';
       cell.classList.add('in');
     });
   }
@@ -498,6 +592,9 @@
     errorEl.classList.add('show');
     resultEl.classList.remove('show');
     stopClock();
+    current = '';
+    config = null;
+    submitLabel.textContent = 'Generate code';
   }
 
   function stopClock() {
@@ -510,77 +607,74 @@
   function paint() {
     const left = Math.max(0, (deadline - Date.now()) / 1000);
     const whole = Math.ceil(left);
-    ringEl.style.strokeDashoffset = (CIRC * (1 - Math.min(1, left / period))).toFixed(2);
+    ringEl.style.strokeDashoffset = (CIRC * (1 - Math.min(1, left / config.period))).toFixed(2);
     secsEl.textContent = whole;
     timerEl.classList.toggle('low', whole <= 5);
-    statusEl.textContent = whole > 0
-      ? 'Refreshes in ' + whole + 's'
-      : 'Refreshing…';
+    statusEl.textContent = whole > 0 ? 'Refreshes in ' + whole + 's' : 'Refreshing…';
     return left;
   }
 
-  // The countdown is derived from an absolute deadline rather than by decrementing a
-  // counter, so a throttled or suspended tab can never leave a stale code on screen.
-  // rAF drives the ring for smoothness; the interval is the one that survives
-  // background throttling and triggers the refetch.
-  function startCountdown(seconds, seconds_period) {
+  // The countdown is anchored to the end of the current TOTP window rather than to a
+  // ticking counter, so a throttled or suspended tab can never leave a stale code on
+  // screen. rAF drives the ring; the interval survives background throttling.
+  function startClock() {
     stopClock();
-    period = seconds_period;
-    deadline = Date.now() + seconds * 1000;
-
     const loop = () => { paint(); frame = requestAnimationFrame(loop); };
     loop();
-
-    ticker = setInterval(() => {
-      if (paint() <= 0) {
-        stopClock();
-        getCode();
-      }
-    }, 250);
+    ticker = setInterval(() => { if (paint() <= 0) refresh(); }, 250);
   }
 
-  // Coming back to a backgrounded tab: refetch immediately if the window has rolled over.
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && deadline && Date.now() >= deadline) {
-      stopClock();
-      getCode();
-    }
-  });
-
-  async function getCode() {
-    const secret = secretEl.value.trim();
-    errorEl.classList.remove('show');
-    submitEl.disabled = true;
-    submitLabel.textContent = 'Generating';
-    submitEl.insertAdjacentHTML('afterbegin', '<span class="spinner" id="spin"></span>');
-
+  // ------------------------------------------------------------------ actions
+  async function refresh() {
+    if (!config) return;
+    const epoch = Math.floor(Date.now() / 1000);
     try {
-      const res = await fetch('/api/code', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ secret }),
-      });
-      const data = await res.json();
-
-      if (!res.ok) {
-        showError(data.error || 'Something went wrong.');
-        return;
-      }
-
-      renderDigits(String(data.code));
-      resultEl.classList.add('show');
-      startCountdown(data.expiresIn, data.period);
+      renderDigits(await totp(config, epoch));
+      deadline = (Math.floor(epoch / config.period) + 1) * config.period * 1000;
     } catch {
-      showError('Could not reach the server.');
+      showError('Could not generate a code from that key.');
+    }
+  }
+
+  async function generate() {
+    errorEl.classList.remove('show');
+
+    if (!crypto?.subtle) {
+      showError('This page needs a secure (https) connection to generate codes.');
+      return;
+    }
+
+    let cfg;
+    try { cfg = parseInput(secretEl.value); }
+    catch (err) { showError(err.message); return; }
+
+    if (!cfg.secret) {
+      showError('Please enter your secret key.');
+      secretEl.focus();
+      return;
+    }
+    if (!/^[A-Z2-7]+$/.test(cfg.secret)) {
+      showError('That is not a valid base32 secret (only letters A-Z and digits 2-7).');
+      return;
+    }
+
+    submitEl.disabled = true;
+    try {
+      config = cfg;
+      current = '';
+      buildCells(cfg.digits);
+      await refresh();
+      if (!current) return;                    // refresh() surfaced an error
+      resultEl.classList.add('show');
+      startClock();
+      submitLabel.textContent = 'Regenerate';
     } finally {
-      document.getElementById('spin')?.remove();
       submitEl.disabled = !secretEl.value.trim();
-      submitLabel.textContent = current ? 'Regenerate' : 'Generate code';
     }
   }
 
   async function copyCode() {
-    if (!/^\d{6}$/.test(current)) return;
+    if (!current) return;
     try {
       await navigator.clipboard.writeText(current);
       copyEl.classList.add('done');
@@ -595,15 +689,12 @@
     }
   }
 
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    if (!secretEl.value.trim()) {
-      showError('Please enter your secret key.');
-      secretEl.focus();
-      return;
-    }
-    getCode();
+  // Coming back to a backgrounded tab: recompute at once if the window rolled over.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && deadline && Date.now() >= deadline) refresh();
   });
+
+  form.addEventListener('submit', (e) => { e.preventDefault(); generate(); });
 
   secretEl.addEventListener('input', () => {
     submitEl.disabled = !secretEl.value.trim();
