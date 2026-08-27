@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Authenticator Code Generator</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="/favicon.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<style>
+  :root {
+    --bg: #0b0e14;
+    --bg-glow-a: #1d4ed8;
+    --bg-glow-b: #0f766e;
+    --surface: #11151d;
+    --surface-2: #161b25;
+    --surface-3: #1b2230;
+    --border: #232b39;
+    --border-strong: #2f394a;
+    --text: #e8eef7;
+    --text-dim: #9aa7b8;
+    --text-faint: #6b7788;
+    --accent: #4f8cff;
+    --accent-hi: #6ba0ff;
+    --accent-soft: rgba(79, 140, 255, 0.14);
+    --success: #37d399;
+    --warn: #f5a524;
+    --danger: #ff6b6b;
+    --danger-soft: rgba(255, 107, 107, 0.1);
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 12px 32px -8px rgba(0,0,0,.55);
+    --ring-focus: 0 0 0 3px var(--accent-soft);
+    --radius: 16px;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, "Roboto Mono", monospace;
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f4f6fa;
+      --bg-glow-a: #93c5fd;
+      --bg-glow-b: #99f6e4;
+      --surface: #ffffff;
+      --surface-2: #f7f9fc;
+      --surface-3: #eef2f8;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-dim: #5b6879;
+      --text-faint: #8b97a8;
+      --accent: #2563eb;
+      --accent-hi: #1d4ed8;
+      --accent-soft: rgba(37, 99, 235, 0.12);
+      --success: #0f9d75;
+      --warn: #b45309;
+      --danger: #dc2626;
+      --danger-soft: rgba(220, 38, 38, 0.07);
+      --shadow: 0 1px 2px rgba(15,23,42,.06), 0 18px 40px -16px rgba(15,23,42,.22);
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { height: 100%; }
+
+  body {
+    margin: 0;
+    display: grid;
+    place-items: center;
+    padding: 32px 20px;
+    background: var(--bg);
+    color: var(--text);
+    font: 400 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Two soft light sources behind the card — keeps the flat background from
+     reading as a blank terminal without competing with the content. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: -20%;
+    z-index: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(38rem 26rem at 22% 8%, color-mix(in srgb, var(--bg-glow-a) 26%, transparent), transparent 70%),
+      radial-gradient(32rem 24rem at 82% 96%, color-mix(in srgb, var(--bg-glow-b) 20%, transparent), transparent 70%);
+    filter: blur(8px);
+  }
+
+  .shell { position: relative; z-index: 1; width: 100%; max-width: 440px; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+
+  /* ---------- header ---------- */
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 22px 24px 18px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  }
+  .mark {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  }
+  .mark svg { width: 19px; height: 19px; }
+  .head h1 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .head p {
+    margin: 1px 0 0;
+    font-size: 12.5px;
+    color: var(--text-faint);
+  }
+
+  .body { padding: 22px 24px 24px; }
+
+  /* ---------- form ---------- */
+  .field { display: block; }
+  .field-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 7px;
+  }
+  .field-top label {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-dim);
+  }
+  .field-top .hint {
+    font-size: 11.5px;
+    color: var(--text-faint);
+  }
+  .field-top .hint code {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--surface-3);
+    color: var(--text-dim);
+  }
+
+  input[type="text"] {
+    width: 100%;
+    padding: 12px 14px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 14.5px;
+    letter-spacing: 0.06em;
+    transition: border-color .15s ease, box-shadow .15s ease, background .15s ease;
+  }
+  input[type="text"]::placeholder { color: var(--text-faint); letter-spacing: 0.06em; }
+  input[type="text"]:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--border-strong)); }
+  input[type="text"]:focus {
+    outline: none;
+    background: var(--surface);
+    border-color: var(--accent);
+    box-shadow: var(--ring-focus);
+  }
+
+  button {
+    font: inherit;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background .15s ease, border-color .15s ease, color .15s ease, transform .06s ease, box-shadow .15s ease;
+  }
+  button:focus-visible { outline: none; box-shadow: var(--ring-focus); }
+  button:active:not(:disabled) { transform: translateY(1px); }
+
+  .btn-primary {
+    width: 100%;
+    margin-top: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px 16px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 14.5px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hi); }
+  .btn-primary:disabled { opacity: .5; cursor: not-allowed; }
+
+  .spinner {
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.35);
+    border-top-color: #fff;
+    animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- error ---------- */
+  .error {
+    display: none;
+    align-items: flex-start;
+    gap: 9px;
+    margin-top: 14px;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--danger) 34%, transparent);
+    background: var(--danger-soft);
+    border-radius: 10px;
+    color: var(--danger);
+    font-size: 13px;
+  }
+  .error.show { display: flex; animation: rise .18s ease-out; }
+  .error svg { flex: none; width: 15px; height: 15px; margin-top: 1px; }
+
+  /* ---------- result ---------- */
+  .result { display: none; margin-top: 20px; }
+  .result.show { display: block; animation: rise .22s ease-out; }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(4px); }
+    to   { opacity: 1; transform: none; }
+  }
+
+  .panel {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    padding: 18px 16px 14px;
+  }
+
+  .digits {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  .digits .gap { width: 10px; }
+  .digit {
+    width: 42px;
+    height: 56px;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 27px;
+    font-weight: 600;
+    letter-spacing: 0;
+    color: var(--text);
+  }
+  .digit.in { animation: flip .34s cubic-bezier(.2,.9,.3,1) both; }
+  @keyframes flip {
+    from { opacity: 0; transform: translateY(-7px) scale(.94); }
+    to   { opacity: 1; transform: none; }
+  }
+
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 16px;
+    padding-top: 13px;
+    border-top: 1px solid var(--border);
+  }
+
+  .timer { position: relative; flex: none; width: 30px; height: 30px; }
+  .timer svg { width: 30px; height: 30px; transform: rotate(-90deg); }
+  .timer circle { fill: none; stroke-width: 3; }
+  .timer .track { stroke: var(--border-strong); }
+  .timer .fill {
+    stroke: var(--accent);
+    stroke-linecap: round;
+    transition: stroke .3s ease;
+  }
+  .timer.low .fill { stroke: var(--warn); }
+  .timer b {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 10.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-dim);
+  }
+  .timer.low b { color: var(--warn); }
+
+  .meta .status { flex: 1; min-width: 0; font-size: 12.5px; color: var(--text-dim); }
+
+  .btn-copy {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border-color: var(--border-strong);
+    background: var(--surface-3);
+    color: var(--text-dim);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .btn-copy:hover { color: var(--text); border-color: var(--accent); }
+  .btn-copy svg { width: 13px; height: 13px; }
+  .btn-copy.done { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, transparent); }
+
+  /* ---------- footer ---------- */
+  .note {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 18px 0 0;
+    font-size: 11.5px;
+    color: var(--text-faint);
+  }
+  .note svg { flex: none; width: 12px; height: 12px; }
+
+  .credit {
+    margin: 14px 0 0;
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--text-faint);
+    letter-spacing: 0.01em;
+  }
+  .credit b { color: var(--text-dim); font-weight: 600; }
+
+  .sr-only {
+    position: absolute; width: 1px; height: 1px;
+    padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+
+  @media (max-width: 400px) {
+    .digit { width: 38px; height: 52px; font-size: 24px; }
+    .head, .body { padding-left: 18px; padding-right: 18px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+  <div class="shell">
+    <main class="card">
+      <header class="head">
+        <div class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Authenticator Code</h1>
+          <p>Time-based one-time passwords, generated locally</p>
+        </div>
+      </header>
+
+      <div class="body">
+        <form id="form" novalidate>
+          <div class="field">
+            <div class="field-top">
+              <label for="secret">Secret key</label>
+              <span class="hint">base32 or <code>otpauth://</code></span>
+            </div>
+            <input type="text" id="secret" name="secret" placeholder="JBSWY3DPEHPK3PXP"
+                   autocomplete="off" spellcheck="false" autocapitalize="characters"
+                   autocorrect="off" aria-describedby="error">
+          </div>
+          <button type="submit" class="btn-primary" id="submit">
+            <span id="submitLabel">Generate code</span>
+          </button>
+        </form>
+
+        <div class="error" id="error" role="alert">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/>
+          </svg>
+          <span id="errorText"></span>
+        </div>
+
+        <section class="result" id="result" aria-label="Generated code">
+          <div class="panel">
+            <div class="digits" id="code" role="button" tabindex="0"
+                 aria-label="One-time code, activate to copy" title="Click to copy">
+              <span class="digit">–</span><span class="digit">–</span><span class="digit">–</span>
+              <span class="gap"></span>
+              <span class="digit">–</span><span class="digit">–</span><span class="digit">–</span>
+            </div>
+
+            <div class="meta">
+              <div class="timer" id="timer" aria-hidden="true">
+                <svg viewBox="0 0 30 30">
+                  <circle class="track" cx="15" cy="15" r="13"/>
+                  <circle class="fill" id="ring" cx="15" cy="15" r="13"/>
+                </svg>
+                <b id="secs">30</b>
+              </div>
+              <span class="status" id="status" aria-live="polite">Rotates every 30 seconds</span>
+              <button type="button" class="btn-copy" id="copy">
+                <svg id="copyIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="12" height="12" rx="2"/>
+                  <path d="M5 15V5a2 2 0 0 1 2-2h10"/>
+                </svg>
+                <span id="copyLabel">Copy</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <p class="note">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+          </svg>
+          Your key is used to compute the code and is never stored or logged.
+        </p>
+      </div>
+    </main>
+
+    <p class="credit">&copy; <b>Rudra Dungyel</b></p>
+  </div>
+
+<script>
+  const form = document.getElementById('form');
+  const secretEl = document.getElementById('secret');
+  const submitEl = document.getElementById('submit');
+  const submitLabel = document.getElementById('submitLabel');
+  const errorEl = document.getElementById('error');
+  const errorText = document.getElementById('errorText');
+  const resultEl = document.getElementById('result');
+  const codeEl = document.getElementById('code');
+  const timerEl = document.getElementById('timer');
+  const ringEl = document.getElementById('ring');
+  const secsEl = document.getElementById('secs');
+  const statusEl = document.getElementById('status');
+  const copyEl = document.getElementById('copy');
+  const copyLabel = document.getElementById('copyLabel');
+
+  const CIRC = 2 * Math.PI * 13;
+  ringEl.style.strokeDasharray = CIRC.toFixed(2);
+
+  let ticker = null;
+  let frame = null;
+  let deadline = 0;
+  let period = 30;
+  let current = '';
+  let copyTimer = null;
+
+  // Rebuilds the six cells so each digit can animate in on its own; only the cells
+  // whose value actually changed are re-animated, so a rollover reads as a change
+  // rather than the whole row blinking.
+  function renderDigits(next) {
+    const cells = codeEl.querySelectorAll('.digit');
+    const prev = current;
+    current = next;
+    next.split('').forEach((ch, i) => {
+      const cell = cells[i];
+      if (!cell || cell.textContent === ch) return;
+      cell.textContent = ch;
+      cell.classList.remove('in');
+      void cell.offsetWidth;           // restart the animation
+      cell.style.animationDelay = (prev ? 0 : i * 35) + 'ms';
+      cell.classList.add('in');
+    });
+  }
+
+  function showError(message) {
+    errorText.textContent = message;
+    errorEl.classList.add('show');
+    resultEl.classList.remove('show');
+    stopClock();
+  }
+
+  function stopClock() {
+    clearInterval(ticker);
+    cancelAnimationFrame(frame);
+    ticker = frame = null;
+    deadline = 0;
+  }
+
+  function paint() {
+    const left = Math.max(0, (deadline - Date.now()) / 1000);
+    const whole = Math.ceil(left);
+    ringEl.style.strokeDashoffset = (CIRC * (1 - Math.min(1, left / period))).toFixed(2);
+    secsEl.textContent = whole;
+    timerEl.classList.toggle('low', whole <= 5);
+    statusEl.textContent = whole > 0
+      ? 'Refreshes in ' + whole + 's'
+      : 'Refreshing…';
+    return left;
+  }
+
+  // The countdown is derived from an absolute deadline rather than by decrementing a
+  // counter, so a throttled or suspended tab can never leave a stale code on screen.
+  // rAF drives the ring for smoothness; the interval is the one that survives
+  // background throttling and triggers the refetch.
+  function startCountdown(seconds, seconds_period) {
+    stopClock();
+    period = seconds_period;
+    deadline = Date.now() + seconds * 1000;
+
+    const loop = () => { paint(); frame = requestAnimationFrame(loop); };
+    loop();
+
+    ticker = setInterval(() => {
+      if (paint() <= 0) {
+        stopClock();
+        getCode();
+      }
+    }, 250);
+  }
+
+  // Coming back to a backgrounded tab: refetch immediately if the window has rolled over.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && deadline && Date.now() >= deadline) {
+      stopClock();
+      getCode();
+    }
+  });
+
+  async function getCode() {
+    const secret = secretEl.value.trim();
+    errorEl.classList.remove('show');
+    submitEl.disabled = true;
+    submitLabel.textContent = 'Generating';
+    submitEl.insertAdjacentHTML('afterbegin', '<span class="spinner" id="spin"></span>');
+
+    try {
+      const res = await fetch('/api/code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ secret }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        showError(data.error || 'Something went wrong.');
+        return;
+      }
+
+      renderDigits(String(data.code));
+      resultEl.classList.add('show');
+      startCountdown(data.expiresIn, data.period);
+    } catch {
+      showError('Could not reach the server.');
+    } finally {
+      document.getElementById('spin')?.remove();
+      submitEl.disabled = !secretEl.value.trim();
+      submitLabel.textContent = current ? 'Regenerate' : 'Generate code';
+    }
+  }
+
+  async function copyCode() {
+    if (!/^\d{6}$/.test(current)) return;
+    try {
+      await navigator.clipboard.writeText(current);
+      copyEl.classList.add('done');
+      copyLabel.textContent = 'Copied';
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyEl.classList.remove('done');
+        copyLabel.textContent = 'Copy';
+      }, 1600);
+    } catch {
+      copyLabel.textContent = 'Press ⌘C';
+    }
+  }
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!secretEl.value.trim()) {
+      showError('Please enter your secret key.');
+      secretEl.focus();
+      return;
+    }
+    getCode();
+  });
+
+  secretEl.addEventListener('input', () => {
+    submitEl.disabled = !secretEl.value.trim();
+    errorEl.classList.remove('show');
+  });
+
+  copyEl.addEventListener('click', copyCode);
+  codeEl.addEventListener('click', copyCode);
+  codeEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); copyCode(); }
+  });
+
+  submitEl.disabled = true;
+  secretEl.focus();
+</script>
+</body>
+</html>

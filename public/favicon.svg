@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Authenticator">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6ba0ff"/>
+      <stop offset="1" stop-color="#2f6fdb"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#tile)"/>
+  <path d="M32 12 15 18v13c0 11.4 7.2 20.4 17 23 9.8-2.6 17-11.6 17-23V18L32 12Z"
+        fill="none" stroke="#fff" stroke-width="4.5" stroke-linejoin="round"/>
+  <path d="m24 32 6 6 11-12" fill="none" stroke="#fff" stroke-width="4.5"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
